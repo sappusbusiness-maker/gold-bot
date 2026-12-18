@@ -1,87 +1,136 @@
-import requests, time, os
+import os, time, requests, yfinance as yf
 from flask import Flask
 from threading import Thread
 
+BOT_TOKEN = os.getenv("BOT_TOKEN")
+CHAT_ID = os.getenv("CHAT_ID")
+
+# Render alive aayi irikkan Flask
 app = Flask(__name__)
 @app.route('/')
 def home():
     return "Bot Running"
 
-Thread(target=lambda: app.run(host='0.0.0.0', port=int(os.environ.get("PORT", 10000)))).start()
+def run_flask():
+    port = int(os.environ.get("PORT", 10000))
+    app.run(host="0.0.0.0", port=port)
 
-TOKEN = os.environ.get("TOKEN")
-CHAT_ID = os.environ.get("CHAT_ID")
+Thread(target=run_flask, daemon=True).start()
 
-def send_telegram(msg):
-    url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
-    requests.post(url, json={"chat_id": CHAT_ID, "text": msg})
+def send(msg):
+    try:
+        url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+        requests.post(url, json={"chat_id": CHAT_ID, "text": msg, "parse_mode": "Markdown"}, timeout=10)
+    except Exception as e:
+        print("Send Error:", e)
 
-def get_price(symbol):
-    url = f"https://scanner.tradingview.com/symbol?symbol={symbol}&fields=close"
-    headers = {"User-Agent": "Mozilla/5.0"}
-    r = requests.get(url, headers=headers, timeout=10).json()
-    return float(r["close"])
+def get_data(symbol):
+    df = yf.download(symbol, period="1d", interval="1m", progress=False, auto_adjust=False)
+    if df.empty: return None
+    last = df.tail(15)
+    # yfinance column fix
+    close = df['Close'].iloc[:, 0] if hasattr(df['Close'], 'iloc') and len(df['Close'].shape) > 1 else df['Close']
+    high = last['High'].iloc[:, 0] if len(last['High'].shape) > 1 else last['High']
+    low = last['Low'].iloc[:, 0] if len(last['Low'].shape) > 1 else last['Low']
+    return {
+        "price": float(close.iloc[-1]),
+        "prev": float(close.iloc[-16]) if len(close) > 16 else float(close.iloc[0]),
+        "range": float(high.max() - low.min())
+    }
 
-print("Bot Started...")
-send_telegram("Bot Started... 15 min kazhinju first signal, pinne 15 min il check")
+send("🤖 *Bot Started...*\nSmart Mode ON - 1 min check, setup varumbol mathram signal")
 
-history = []
-count = 0
-cooldown = 0
+last_signal_time = 0
+last_direction = None
+last_entry = 0
+last_tp = 0
+last_sl = 0
+cooldown = 15 * 60
 
 while True:
     try:
-        dxy = get_price("TVC:DXY")
-        gold = get_price("MCX:GOLDPETAL1!")
-        history.append((dxy, gold))
-        print(f"[{count}] DXY: {dxy} | Gold: {gold}", flush=True)
-        count += 1
-        if cooldown > 0:
-            cooldown -= 1
+        dxy = get_data("^DXY")
+        gold = get_data("GC=F")
+        if not dxy or not gold:
+            time.sleep(60); continue
 
-        # 20 sec x 45 = 15 min
-        if len(history) >= 46 and count % 45 == 0 and cooldown == 0:
-            old_dxy, old_gold = history[-46]
-            dxy_diff = dxy - old_dxy
-            gold_diff = gold - old_gold
+        dxy_chg = dxy["price"] - dxy["prev"]
+        gold_chg = gold["price"] - gold["prev"]
+        rng = gold["range"]
+        cur_price = gold["price"]
+        now = time.time()
+        time_since_last = now - last_signal_time
 
-            # Bot thanne TP/SL decide cheyyunnu - fixed ratio illa
-            # Last 15 min il Gold nte range
-            last_15 = history[-46:]
-            gold_prices = [p[1] for p in last_15]
-            gold_range = max(gold_prices) - min(gold_prices)
-            gold_range = max(gold_range, 5)
-
-            # DXY strength vechu bot ratio decide cheyyunnu
-            dxy_strength = abs(dxy_diff)
-            # DXY kooduthal move cheythal confidence kooduthal
-            if dxy_strength > 0.15:
-                tp_mult = 2.2
-                sl_mult = 0.8
-                confidence = "HIGH"
-            elif dxy_strength > 0.07:
-                tp_mult = 1.6
-                sl_mult = 1.0
-                confidence = "MEDIUM"
+        # FIX: TP / SL adichal cooldown theerum
+        if last_direction:
+            tp_hit = False
+            sl_hit = False
+            if last_direction == "BUY":
+                if cur_price >= last_tp: tp_hit = True
+                if cur_price <= last_sl: sl_hit = True
             else:
-                tp_mult = 1.2
-                sl_mult = 1.2
-                confidence = "LOW"
+                if cur_price <= last_tp: tp_hit = True
+                if cur_price >= last_sl: sl_hit = True
 
-            tp_points = round(gold_range * tp_mult, 2)
-            sl_points = round(gold_range * sl_mult, 2)
+            if tp_hit or sl_hit:
+                result = "TP HIT ✅" if tp_hit else "SL HIT ❌"
+                send(f"🏁 *Trade Closed - {result}*\nDirection: {last_direction}\nEntry: {last_entry}\nClosed @ {cur_price}\nIppo puthiya setup nokkum...")
+                last_direction = None
+                last_signal_time = 0
+                time.sleep(60); continue
 
-            if dxy < old_dxy and gold > old_gold:
-                msg = f"BUY SIGNAL\nEntry: {gold:.2f}\nTP: {gold+tp_points:.2f} (+{tp_points})\nSL: {gold-sl_points:.2f} (-{sl_points})\nConfidence: {confidence}\nReason: 15 min il DXY kuranju ({dxy_diff:.3f}), Gold koodi (+{gold_diff:.2f}) | Range: {gold_range:.2f}"
-                send_telegram(msg)
-                cooldown = 45
-            elif dxy > old_dxy and gold < old_gold:
-                msg = f"SELL SIGNAL\nEntry: {gold:.2f}\nTP: {gold-tp_points:.2f} (-{tp_points})\nSL: {gold+sl_points:.2f} (+{sl_points})\nConfidence: {confidence}\nReason: 15 min il DXY koodi (+{dxy_diff:.3f}), Gold kuranju ({gold_diff:.2f}) | Range: {gold_range:.2f}"
-                send_telegram(msg)
-                cooldown = 45
+        # 3. Range cheruthanel NO TRADE
+        if rng < 8:
+            time.sleep(60); continue
+
+        direction = None
+        confidence = "LOW"
+        if dxy_chg < -0.02 and gold_chg > 2:
+            direction = "BUY"
+            confidence = "HIGH" if abs(dxy_chg) > 0.05 and gold_chg > 5 else "MEDIUM"
+        elif dxy_chg > 0.02 and gold_chg < -2:
+            direction = "SELL"
+            confidence = "HIGH" if abs(dxy_chg) > 0.05 and abs(gold_chg) > 5 else "MEDIUM"
+
+        if not direction:
+            time.sleep(60); continue
+
+        # 2. LOW aanenkil NO TRADE
+        if confidence == "LOW":
+            time.sleep(60); continue
+
+        # 1. TP cheruthu, SL apadi
+        tp_dist = round(rng * 0.7, 2)
+        sl_dist = round(rng * 1.2, 2)
+        entry = round(cur_price, 2)
+        if direction == "BUY":
+            tp = round(entry + tp_dist, 2)
+            sl = round(entry - sl_dist, 2)
+        else:
+            tp = round(entry - tp_dist, 2)
+            sl = round(entry + sl_dist, 2)
+
+        # 5. Opposite strong vannal EXIT
+        if last_direction and direction != last_direction and time_since_last < cooldown:
+            if confidence == "HIGH":
+                send(f"⚠️ *EXIT {last_direction}!*\nOpposite strong {direction} vannu.\nIppo exit cheythal loss ozhivakkam.\n\nPuthiya Signal: *{direction}*\nEntry: {entry}\nTP: {tp} ({tp_dist})\nSL: {sl} ({sl_dist})\nConfidence: {confidence}")
+                last_direction = direction
+                last_signal_time = now
+                last_entry, last_tp, last_sl = entry, tp, sl
+                time.sleep(60); continue
             else:
-                msg = f"NO TRADE\nDXY Diff: {dxy_diff:.3f} | Gold Diff: {gold_diff:.2f}\nReason: 15 min il randum oru direction il alla"
-                send_telegram(msg)
+                time.sleep(60); continue
+
+        # Same direction 15 min wait
+        if time_since_last < cooldown and last_direction:
+            time.sleep(60); continue
+
+        send(f"📊 *{direction} SIGNAL*\nEntry: {entry}\nTP: {tp} (+{tp_dist})\nSL: {sl} (-{sl_dist})\nRange: {round(rng,2)}\nConfidence: {confidence}\nDXY Chg: {round(dxy_chg,4)} | Gold Chg: {round(gold_chg,2)}")
+        last_direction = direction
+        last_signal_time = now
+        last_entry, last_tp, last_sl = entry, tp, sl
+
     except Exception as e:
-        print("Error:", e, flush=True)
-    time.sleep(20)
+        print("Error:", e)
+
+    time.sleep(60)
