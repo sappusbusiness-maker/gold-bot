@@ -82,3 +82,21 @@ while True:
     except Exception as e:
         print("Error, next minute try cheyyum:", e, flush=True)
     time.sleep(60)
+    def get_tv_price(market, ticker):
+    # TradingView site il ninnu direct
+    url = f"https://scanner.tradingview.com/{market}/scan"
+    payload = {
+        "symbols": {"tickers": [ticker]},
+        "columns": ["close"]
+    }
+    headers = {"User-Agent": "Mozilla/5.0", "Content-Type": "application/json"}
+    r = requests.post(url, json=payload, headers=headers, timeout=15)
+    return float(r.json()["data"][0]["d"][0])
+
+def get_dxy():
+    # TradingView - TVC:DXY
+    return get_tv_price("america", "TVC:DXY")
+
+def get_gold():
+    # TradingView - MCX:GOLDPETAL
+    return get_tv_price("india", "MCX:GOLDPETAL")
