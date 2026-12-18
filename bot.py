@@ -5,7 +5,7 @@ from threading import Thread
 app = Flask(__name__)
 @app.route('/')
 def home():
-    return "Bot Running - No Error"
+    return "Bot Running - Yahoo"
 Thread(target=lambda: app.run(host='0.0.0.0', port=int(os.environ.get("PORT", 10000)))).start()
 
 TOKEN = os.environ.get("TOKEN")
@@ -18,19 +18,20 @@ def send_telegram(msg):
     except Exception as e:
         print("Telegram Error:", e, flush=True)
 
+def get_yahoo(symbol):
+    # Yahoo Finance il ninnu mathram
+    url = f"https://query2.finance.yahoo.com/v8/finance/chart/{symbol}"
+    headers = {"User-Agent": "Mozilla/5.0"}
+    r = requests.get(url, headers=headers, timeout=15)
+    return float(r.json()["chart"]["result"][0]["meta"]["regularMarketPrice"])
+
 def get_dxy():
-    # Stooq mathram - DXY - JSON illa, Expecting value varilla
-    url = "https://stooq.com/q/l/?s=dx.f&f=sd2t2ohlcv&h&e=csv"
-    r = requests.get(url, timeout=10)
-    lines = r.text.strip().split("\n")
-    return float(lines[1].split(",")[6])
+    # Yahoo - DXY
+    return get_yahoo("DX-Y.NYB")
 
 def get_gold():
-    # Stooq mathram - Gold - JSON illa
-    url = "https://stooq.com/q/l/?s=gc.f&f=sd2t2ohlcv&h&e=csv"
-    r = requests.get(url, timeout=10)
-    lines = r.text.strip().split("\n")
-    return float(lines[1].split(",")[6])
+    # Yahoo - Gold (COMEX Gold - trend MCX Gold Petal pole thanne)
+    return get_yahoo("GC=F")
 
 print("Bot Started...", flush=True)
 send_telegram("Bot Started... 15 min kazhinju first signal")
@@ -82,21 +83,3 @@ while True:
     except Exception as e:
         print("Error, next minute try cheyyum:", e, flush=True)
     time.sleep(60)
-    def get_tv_price(market, ticker):
-    # TradingView site il ninnu direct
-    url = f"https://scanner.tradingview.com/{market}/scan"
-    payload = {
-        "symbols": {"tickers": [ticker]},
-        "columns": ["close"]
-    }
-    headers = {"User-Agent": "Mozilla/5.0", "Content-Type": "application/json"}
-    r = requests.post(url, json=payload, headers=headers, timeout=15)
-    return float(r.json()["data"][0]["d"][0])
-
-def get_dxy():
-    # TradingView - TVC:DXY
-    return get_tv_price("america", "TVC:DXY")
-
-def get_gold():
-    # TradingView - MCX:GOLDPETAL
-    return get_tv_price("india", "MCX:GOLDPETAL")
