@@ -1,7 +1,6 @@
 import requests, time, os
 from flask import Flask
 from threading import Thread
-from tradingview_ta import TA_Handler, Interval
 
 app = Flask(__name__)
 @app.route('/')
@@ -16,9 +15,12 @@ def send_telegram(msg):
     url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
     requests.post(url, json={"chat_id": CHAT_ID, "text": msg})
 
-def get_price(symbol, exchange, screener):
-    h = TA_Handler(symbol=symbol, exchange=exchange, screener=screener, interval=Interval.INTERVAL_1_MINUTE)
-    return float(h.get_analysis().indicators["close"])
+def get_price(symbol):
+    # TradingView Scanner API - direct, block illa
+    url = f"https://scanner.tradingview.com/symbol?symbol={symbol}&fields=close"
+    headers = {"User-Agent": "Mozilla/5.0"}
+    r = requests.get(url, headers=headers, timeout=10).json()
+    return float(r["close"])
 
 print("Bot Started...")
 send_telegram("Bot Started... 15 min kazhinju first signal, pinne 15 min il check")
@@ -28,8 +30,8 @@ cooldown = 0
 
 while True:
     try:
-        dxy = get_price("DXY", "TVC", "america")
-        gold = get_price("GOLDPETAL", "MCX", "india")
+        dxy = get_price("TVC:DXY")
+        gold = get_price("MCX:GOLDPETAL")
         history.append((dxy, gold))
         print(f"DXY: {dxy} | Gold: {gold} | Count: {len(history)}", flush=True)
 
@@ -42,7 +44,6 @@ while True:
             dxy_diff = dxy - old_dxy
             gold_diff = gold - old_gold
 
-            # Last 15 min Gold Range vechu TP/SL bot judge cheyyunnu
             last_15 = history[-16:]
             gold_prices = [p[1] for p in last_15]
             gold_range = max(gold_prices) - min(gold_prices)
