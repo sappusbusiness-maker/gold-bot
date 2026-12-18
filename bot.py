@@ -18,34 +18,19 @@ def send_telegram(msg):
     except Exception as e:
         print("Telegram Error:", e, flush=True)
 
-def get_price_tv(symbol):
-    url = f"https://scanner.tradingview.com/symbol?symbol={symbol}&fields=close"
-    headers = {"User-Agent": "Mozilla/5.0"}
-    r = requests.get(url, headers=headers, timeout=10).json()
-    return float(r["close"])
-
-def get_price_yahoo(symbol):
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
-    headers = {"User-Agent": "Mozilla/5.0"}
-    r = requests.get(url, headers=headers, timeout=10).json()
-    return float(r["chart"]["result"][0]["meta"]["regularMarketPrice"])
-
 def get_dxy():
-    # 1st try TradingView, fail aayal Yahoo
-    try:
-        return get_price_tv("TVC:DXY")
-    except:
-        print("TV DXY fail, Yahoo try...", flush=True)
-        return get_price_yahoo("DX-Y.NYB")
+    # Stooq mathram - DXY - JSON illa, Expecting value varilla
+    url = "https://stooq.com/q/l/?s=dx.f&f=sd2t2ohlcv&h&e=csv"
+    r = requests.get(url, timeout=10)
+    lines = r.text.strip().split("\n")
+    return float(lines[1].split(",")[6])
 
 def get_gold():
-    # 1st try TradingView MCX, fail aayal Yahoo Gold
-    try:
-        return get_price_tv("MCX:GOLDPETAL")
-    except:
-        print("TV Gold fail, Yahoo try...", flush=True)
-        # Yahoo il Gold Petal illa, COMEX Gold edukku - trend same aanu
-        return get_price_yahoo("GC=F")
+    # Stooq mathram - Gold - JSON illa
+    url = "https://stooq.com/q/l/?s=gc.f&f=sd2t2ohlcv&h&e=csv"
+    r = requests.get(url, timeout=10)
+    lines = r.text.strip().split("\n")
+    return float(lines[1].split(",")[6])
 
 print("Bot Started...", flush=True)
 send_telegram("Bot Started... 15 min kazhinju first signal")
@@ -65,7 +50,7 @@ while True:
         if cooldown > 0:
             cooldown -= 1
 
-        # 15 min aayal mathram decision
+        # 1 min x 15 = 15 min decision
         if count % 15 == 0 and count >= 15 and cooldown == 0:
             old_dxy, old_gold = history[-15]
             dxy_diff = dxy - old_dxy
