@@ -3,9 +3,11 @@ from flask import Flask
 from threading import Thread
 
 app = Flask(__name__)
+
 @app.route('/')
 def home():
-    return "Bot Running - Yahoo"
+    return "Bot Running"
+
 Thread(target=lambda: app.run(host='0.0.0.0', port=int(os.environ.get("PORT", 10000)))).start()
 
 TOKEN = os.environ.get("TOKEN")
@@ -18,20 +20,32 @@ def send_telegram(msg):
     except Exception as e:
         print("Telegram Error:", e, flush=True)
 
-def get_yahoo(symbol):
-    # Yahoo Finance il ninnu mathram
+def get_yahoo_price(symbol):
     url = f"https://query2.finance.yahoo.com/v8/finance/chart/{symbol}"
     headers = {"User-Agent": "Mozilla/5.0"}
     r = requests.get(url, headers=headers, timeout=15)
-    return float(r.json()["chart"]["result"][0]["meta"]["regularMarketPrice"])
+    data = r.json()
+    return float(data["chart"]["result"][0]["meta"]["regularMarketPrice"])
+
+def get_stooq_price(symbol):
+    url = f"https://stooq.com/q/l/?s={symbol}&f=sd2t2ohlcv&h&e=csv"
+    r = requests.get(url, timeout=15)
+    lines = r.text.strip().split("\n")
+    return float(lines[1].split(",")[6])
 
 def get_dxy():
-    # Yahoo - DXY
-    return get_yahoo("DX-Y.NYB")
+    try:
+        return get_yahoo_price("DX-Y.NYB")
+    except Exception as e:
+        print("Yahoo DXY fail, Stooq try:", e, flush=True)
+        return get_stooq_price("dx.f")
 
 def get_gold():
-    # Yahoo - Gold (COMEX Gold - trend MCX Gold Petal pole thanne)
-    return get_yahoo("GC=F")
+    try:
+        return get_yahoo_price("GC=F")
+    except Exception as e:
+        print("Yahoo Gold fail, Stooq try:", e, flush=True)
+        return get_stooq_price("gc.f")
 
 print("Bot Started...", flush=True)
 send_telegram("Bot Started... 15 min kazhinju first signal")
@@ -51,8 +65,7 @@ while True:
         if cooldown > 0:
             cooldown -= 1
 
-        # 1 min x 15 = 15 min decision
-        if count % 15 == 0 and count >= 15 and cooldown == 0:
+        if count >= 15 and count % 15 == 0 and cooldown == 0:
             old_dxy, old_gold = history[-15]
             dxy_diff = dxy - old_dxy
             gold_diff = gold - old_gold
@@ -81,5 +94,5 @@ while True:
             else:
                 send_telegram(f"NO TRADE\nDXY Diff: {dxy_diff:.3f} | Gold Diff: {gold_diff:.2f}")
     except Exception as e:
-        print("Error, next minute try cheyyum:", e, flush=True)
+        print("Error, next minute try:", e, flush=True)
     time.sleep(60)
