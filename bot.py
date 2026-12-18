@@ -23,7 +23,7 @@ def get_price(symbol):
     return float(r["close"])
 
 print("Bot Started...")
-send_telegram("Bot Started... 15 min kazhinju first signal, pinne 5 min il check")
+send_telegram("Bot Started... 15 min kazhinju first signal, pinne 15 min il check")
 
 history = []
 count = 0
@@ -39,17 +39,44 @@ while True:
         if cooldown > 0:
             cooldown -= 1
 
-        # 20 sec x 45 = 15 min, 20 sec x 15 = 5 min
-        if len(history) >= 46 and count % 15 == 0 and cooldown == 0:
+        # 20 sec x 45 = 15 min
+        if len(history) >= 46 and count % 45 == 0 and cooldown == 0:
             old_dxy, old_gold = history[-46]
             dxy_diff = dxy - old_dxy
             gold_diff = gold - old_gold
+
+            # Bot thanne TP/SL decide cheyyunnu - fixed ratio illa
+            # Last 15 min il Gold nte range
+            last_15 = history[-46:]
+            gold_prices = [p[1] for p in last_15]
+            gold_range = max(gold_prices) - min(gold_prices)
+            gold_range = max(gold_range, 5)
+
+            # DXY strength vechu bot ratio decide cheyyunnu
+            dxy_strength = abs(dxy_diff)
+            # DXY kooduthal move cheythal confidence kooduthal
+            if dxy_strength > 0.15:
+                tp_mult = 2.2
+                sl_mult = 0.8
+                confidence = "HIGH"
+            elif dxy_strength > 0.07:
+                tp_mult = 1.6
+                sl_mult = 1.0
+                confidence = "MEDIUM"
+            else:
+                tp_mult = 1.2
+                sl_mult = 1.2
+                confidence = "LOW"
+
+            tp_points = round(gold_range * tp_mult, 2)
+            sl_points = round(gold_range * sl_mult, 2)
+
             if dxy < old_dxy and gold > old_gold:
-                msg = f"BUY SIGNAL\nEntry: {gold:.2f}\nTP: {gold+20:.2f}\nSL: {gold-20:.2f}\nReason: 15 min il DXY kuranju ({dxy_diff:.3f}), Gold koodi (+{gold_diff:.2f})"
+                msg = f"BUY SIGNAL\nEntry: {gold:.2f}\nTP: {gold+tp_points:.2f} (+{tp_points})\nSL: {gold-sl_points:.2f} (-{sl_points})\nConfidence: {confidence}\nReason: 15 min il DXY kuranju ({dxy_diff:.3f}), Gold koodi (+{gold_diff:.2f}) | Range: {gold_range:.2f}"
                 send_telegram(msg)
                 cooldown = 45
             elif dxy > old_dxy and gold < old_gold:
-                msg = f"SELL SIGNAL\nEntry: {gold:.2f}\nTP: {gold-20:.2f}\nSL: {gold+20:.2f}\nReason: 15 min il DXY koodi (+{dxy_diff:.3f}), Gold kuranju ({gold_diff:.2f})"
+                msg = f"SELL SIGNAL\nEntry: {gold:.2f}\nTP: {gold-tp_points:.2f} (-{tp_points})\nSL: {gold+sl_points:.2f} (+{sl_points})\nConfidence: {confidence}\nReason: 15 min il DXY koodi (+{dxy_diff:.3f}), Gold kuranju ({gold_diff:.2f}) | Range: {gold_range:.2f}"
                 send_telegram(msg)
                 cooldown = 45
             else:
