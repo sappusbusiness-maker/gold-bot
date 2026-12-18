@@ -16,9 +16,8 @@ def send_telegram(msg):
     url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
     requests.post(url, json={"chat_id": CHAT_ID, "text": msg})
 
-def get_price(symbol, exchange):
-    # TradingView 1 Min data
-    h = TA_Handler(symbol=symbol, exchange=exchange, screener="america", interval=Interval.INTERVAL_1_MINUTE)
+def get_price(symbol, exchange, screener):
+    h = TA_Handler(symbol=symbol, exchange=exchange, screener=screener, interval=Interval.INTERVAL_1_MINUTE)
     return float(h.get_analysis().indicators["close"])
 
 print("Bot Started...")
@@ -29,8 +28,8 @@ cooldown = 0
 
 while True:
     try:
-        dxy = get_price("DXY", "TVC")
-        gold = get_price("GOLDPETAL1!", "MCX")
+        dxy = get_price("DXY", "TVC", "america")
+        gold = get_price("GOLDPETAL", "MCX", "india")
         history.append((dxy, gold))
         print(f"DXY: {dxy} | Gold: {gold} | Count: {len(history)}", flush=True)
 
